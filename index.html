@@ -1,0 +1,267 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { User, GraduationCap, Trophy, Play, CheckCircle, RefreshCcw, Keyboard } from 'lucide-react';
+
+// --- Cấu hình dữ liệu trò chơi (Đáp án không dấu) ---
+const CROSSWORD_DATA = [
+  { id: 1, question: "Tên gọi của alkane có 1 nguyên tử Carbon?", answer: "METHANE", keyCharIndex: 4 }, // A
+  { id: 2, question: "Ở điều kiện thường, C5H12 là chất gì?", answer: "LONG", keyCharIndex: 0 },    // L
+  { id: 3, question: "Ở điều kiện thường, C2H6 là chất gì?", answer: "KHI", keyCharIndex: 0 },     // K
+  { id: 4, question: "Phản ứng đặc trưng của Alkane là phản ứng?", answer: "THE", keyCharIndex: 2 }, // E
+  { id: 5, question: "CH3(CH2)7CH3 có tên gọi là gì?", answer: "NONANE", keyCharIndex: 2 },        // N
+  { id: 6, question: "CH3CH3 có tên gọi là gì?", answer: "ETHANE", keyCharIndex: 0 },             // E
+];
+
+const App = () => {
+  const [screen, setScreen] = useState('welcome');
+  const [userData, setUserData] = useState({ name: '', class: '' });
+  
+  const [selectedRow, setSelectedRow] = useState(0);
+  const [draftAnswers, setDraftAnswers] = useState(Array(CROSSWORD_DATA.length).fill(''));
+  const [isCompleted, setIsCompleted] = useState(Array(CROSSWORD_DATA.length).fill(false));
+  const [wrongRows, setWrongRows] = useState([]);
+  
+  const audioCtx = useRef(null);
+
+  // Hàm loại bỏ dấu tiếng Việt để so sánh chính xác
+  const removeAccents = (str) => {
+    return str.normalize('NFD')
+              .replace(/[\u0300-\u036f]/g, '')
+              .replace(/đ/g, 'd').replace(/Đ/g, 'D')
+              .toUpperCase();
+  };
+
+  // Khởi tạo âm thanh
+  const playSound = (type) => {
+    if (!audioCtx.current) audioCtx.current = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = audioCtx.current.createOscillator();
+    const gain = audioCtx.current.createGain();
+    osc.connect(gain);
+    gain.connect(audioCtx.current.destination);
+
+    if (type === 'correct') {
+      osc.frequency.setValueAtTime(523.25, audioCtx.current.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(880, audioCtx.current.currentTime + 0.1);
+      gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.current.currentTime + 0.3);
+      osc.start(); osc.stop(audioCtx.current.currentTime + 0.3);
+    } else if (type === 'wrong') {
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(150, audioCtx.current.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.current.currentTime + 0.2);
+      osc.start(); osc.stop(audioCtx.current.currentTime + 0.2);
+    }
+  };
+
+  // Xử lý nhập liệu từ bàn phím toàn cục
+  useEffect(() => {
+    if (screen !== 'game') return;
+
+    const handleKeyDown = (e) => {
+      if (isCompleted[selectedRow]) return;
+
+      if (e.key === 'Enter') {
+        checkAnswer();
+      } else if (e.key === 'Backspace') {
+        const newDrafts = [...draftAnswers];
+        newDrafts[selectedRow] = newDrafts[selectedRow].slice(0, -1);
+        setDraftAnswers(newDrafts);
+      } else if (e.key.length === 1 && /[a-zA-Z]/.test(e.key)) {
+        // Chỉ nhận ký tự chữ cái không dấu (A-Z)
+        const newDrafts = [...draftAnswers];
+        if (newDrafts[selectedRow].length < CROSSWORD_DATA[selectedRow].answer.length) {
+          newDrafts[selectedRow] += e.key.toUpperCase();
+          setDraftAnswers(newDrafts);
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [screen, selectedRow, draftAnswers, isCompleted]);
+
+  const checkAnswer = () => {
+    // So sánh input đã chuẩn hóa (không dấu) với đáp án trong data
+    const input = removeAccents(draftAnswers[selectedRow].trim());
+    const correct = CROSSWORD_DATA[selectedRow].answer;
+
+    if (input === correct) {
+      playSound('correct');
+      const newDone = [...isCompleted];
+      newDone[selectedRow] = true;
+      setIsCompleted(newDone);
+
+      // Chuyển sang câu tiếp theo
+      const next = newDone.findIndex((val, idx) => !val && idx > selectedRow);
+      if (next !== -1) setSelectedRow(next);
+      else {
+        const first = newDone.findIndex(val => !val);
+        if (first !== -1) setSelectedRow(first);
+      }
+    } else {
+      playSound('wrong');
+      setWrongRows([...wrongRows, selectedRow]);
+      setTimeout(() => setWrongRows(prev => prev.filter(r => r !== selectedRow)), 500);
+    }
+  };
+
+  useEffect(() => {
+    if (isCompleted.length > 0 && isCompleted.every(v => v)) {
+      setTimeout(() => setScreen('win'), 600);
+    }
+  }, [isCompleted]);
+
+  if (screen === 'welcome') {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+        <div className="bg-white rounded-2xl shadow-xl p-8 w-full max-w-md border border-indigo-100">
+          <div className="text-center mb-8">
+            <div className="inline-block p-4 bg-indigo-100 rounded-full mb-4">
+              <GraduationCap className="w-12 h-12 text-indigo-600" />
+            </div>
+            <h1 className="text-3xl font-bold text-slate-800">Ô Chữ Hóa Học</h1>
+            <p className="text-slate-500 mt-2">Chủ đề Alkane (Đáp án không dấu)</p>
+          </div>
+          <form onSubmit={(e) => { e.preventDefault(); if(userData.name) setScreen('game'); }} className="space-y-4">
+            <input required type="text" placeholder="Họ và tên..." className="w-full px-4 py-3 bg-slate-50 border rounded-xl" value={userData.name} onChange={(e) => setUserData({...userData, name: e.target.value})} />
+            <input type="text" placeholder="Lớp..." className="w-full px-4 py-3 bg-slate-50 border rounded-xl" value={userData.class} onChange={(e) => setUserData({...userData, class: e.target.value})} />
+            <button type="submit" className="w-full bg-indigo-600 text-white font-bold py-4 rounded-xl shadow-lg flex items-center justify-center gap-2">
+              <Play className="w-5 h-5" /> BẮT ĐẦU
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  if (screen === 'win') {
+    return (
+      <div className="min-h-screen bg-indigo-600 flex items-center justify-center p-4 text-center">
+        <div className="bg-white rounded-3xl shadow-2xl p-10 max-w-lg animate-in zoom-in duration-500">
+          <Trophy className="w-20 h-20 text-yellow-500 mx-auto mb-6" />
+          <h1 className="text-4xl font-black text-slate-800 mb-4">CHIẾN THẮNG!</h1>
+          <p className="text-lg text-slate-600 mb-8">Chúc mừng <b>{userData.name}</b> đã hoàn thành ô chữ từ khóa <b>ALKENE</b>.</p>
+          <button onClick={() => window.location.reload()} className="text-indigo-600 font-bold flex items-center gap-2 mx-auto">
+            <RefreshCcw className="w-5 h-5" /> CHƠI LẠI
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-100 flex flex-col overflow-hidden">
+      {/* Header Bar */}
+      <div className="bg-white border-b p-4 flex justify-between items-center shadow-sm">
+        <div className="flex items-center gap-3">
+          <div className="w-8 h-8 bg-indigo-600 rounded-lg flex items-center justify-center text-white font-bold">{userData.name[0]}</div>
+          <span className="font-bold text-slate-700">{userData.name} {userData.class && `(${userData.class})`}</span>
+        </div>
+        <div className="text-xs font-bold text-slate-400 bg-slate-100 px-3 py-1 rounded-full flex items-center gap-1">
+          <Keyboard className="w-3 h-3" /> NHẬP KHÔNG DẤU
+        </div>
+      </div>
+
+      {/* Main Game Area */}
+      <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
+        {/* Lưới Ô Chữ */}
+        <div className="flex-1 flex items-center justify-center p-4 md:p-8 bg-slate-200/30 overflow-auto">
+          <div className="bg-white p-6 md:p-10 rounded-3xl shadow-xl border border-white flex flex-col gap-2">
+            {CROSSWORD_DATA.map((row, rIdx) => {
+              const offset = 5 - row.keyCharIndex;
+              const isSelected = selectedRow === rIdx;
+              const isDone = isCompleted[rIdx];
+              const currentText = isDone ? row.answer : draftAnswers[rIdx];
+
+              return (
+                <div 
+                  key={row.id} 
+                  onClick={() => setSelectedRow(rIdx)}
+                  className={`flex items-center cursor-pointer transition-all ${isSelected ? 'scale-105 z-10' : 'scale-100 opacity-90'} ${wrongRows.includes(rIdx) ? 'animate-shake' : ''}`}
+                  style={{ marginLeft: `${offset * 3}rem` }}
+                >
+                  <div className={`flex gap-1 p-1 rounded-xl transition-colors ${isSelected ? 'bg-indigo-50 ring-2 ring-indigo-200' : ''}`}>
+                    {row.answer.split('').map((char, cIdx) => {
+                      const isKey = cIdx === row.keyCharIndex;
+                      const letter = currentText[cIdx] || '';
+                      const isCurrentTyping = isSelected && currentText.length === cIdx;
+
+                      return (
+                        <div 
+                          key={cIdx}
+                          className={`
+                            w-10 h-10 md:w-12 md:h-12 border-2 flex items-center justify-center text-xl md:text-2xl font-black rounded-lg transition-all
+                            ${isKey ? 'border-amber-400 text-amber-600' : 'border-slate-200'}
+                            ${isDone ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-white text-slate-700'}
+                            ${isCurrentTyping ? 'border-indigo-500 bg-indigo-50 animate-pulse' : ''}
+                          `}
+                        >
+                          {letter}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {isSelected && !isDone && (
+                    <button 
+                      onClick={(e) => { e.stopPropagation(); checkAnswer(); }}
+                      className="ml-4 bg-indigo-600 text-white text-xs font-bold px-3 py-2 rounded-lg shadow-lg hover:bg-indigo-700 transition-colors"
+                    >
+                      GỬI
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Sidebar Câu hỏi */}
+        <div className="w-full md:w-96 bg-white border-t md:border-t-0 md:border-l p-6 shadow-xl flex flex-col">
+          <h2 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-4">Danh sách câu hỏi</h2>
+          <div className="flex-1 overflow-y-auto space-y-3 pr-2">
+            {CROSSWORD_DATA.map((q, idx) => (
+              <div 
+                key={q.id}
+                onClick={() => setSelectedRow(idx)}
+                className={`p-4 rounded-2xl border-2 transition-all cursor-pointer ${
+                  selectedRow === idx 
+                    ? 'border-indigo-600 bg-indigo-50 shadow-sm' 
+                    : isCompleted[idx] 
+                      ? 'border-emerald-100 bg-emerald-50' 
+                      : 'border-slate-100 hover:border-slate-200'
+                }`}
+              >
+                <div className="flex items-center justify-between mb-2">
+                  <span className={`text-xs font-bold px-2 py-1 rounded ${
+                    selectedRow === idx ? 'bg-indigo-600 text-white' : 'bg-slate-200 text-slate-600'
+                  }`}>
+                    CÂU {idx + 1}
+                  </span>
+                  {isCompleted[idx] && <CheckCircle className="w-4 h-4 text-emerald-500" />}
+                </div>
+                <p className={`text-sm leading-snug ${selectedRow === idx ? 'text-indigo-900 font-medium' : 'text-slate-600'}`}>
+                  {q.question}
+                </p>
+              </div>
+            ))}
+          </div>
+          
+          <div className="mt-4 p-4 bg-amber-50 rounded-xl border border-dashed border-amber-300">
+            <p className="text-[10px] text-amber-700 text-center font-bold leading-relaxed">
+              LƯU Ý: NHẬP ĐÁP ÁN KHÔNG DẤU. <br/> NHẤN ENTER ĐỂ KIỂM TRA.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <style dangerouslySetInnerHTML={{ __html: `
+        @keyframes shake {
+          0%, 100% { transform: translateX(0); }
+          25% { transform: translateX(-6px); }
+          75% { transform: translateX(6px); }
+        }
+        .animate-shake { animation: shake 0.15s ease-in-out 0s 2; }
+      `}} />
+    </div>
+  );
+};
+
+export default App;
